@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Serpentine Worlds - Simulation de Vie</title>
+    <style>
+        body, html { 
+            margin: 0; padding: 0; width: 100%; height: 100%; 
+            overflow: hidden; background-color: #050811; 
+            font-family: 'Times New Roman', Times, serif; color: white;
+            user-select: none;
+        }
+
+        /* --- INTERFACE DE BIENVENUE --- */
+        #ecran-connexion {
+            position: absolute; width: 100%; height: 100%;
+            background: radial-gradient(circle, #111a2e 0%, #050811 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 10;
+        }
+
+        #logo-titre h1 {
+            font-size: 90px; margin: 0; letter-spacing: 15px; font-weight: bold;
+            background: linear-gradient(135deg, #bf953f 0%, #fcf6ba 25%, #b38728 50%, #fbf5b7 75%, #aa771c 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 15px rgba(212,175,55,0.6)); text-align: center;
+        }
+        .sous-titre { font-size: 14px; color: #a0b0c0; letter-spacing: 4px; text-align: center; margin-bottom: 25px; }
+
+        .panneau-central {
+            background: linear-gradient(135deg, #bce3f7 0%, #90caf9 100%);
+            color: #111; width: 360px; padding: 25px; border-radius: 15px; text-align: center;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.6); border: 2px solid #1c2d42;
+        }
+
+        .label-section { font-size: 12px; font-weight: bold; text-transform: uppercase; color: #333; margin-top: 10px; }
+
+        input[type="text"], select {
+            width: 85%; padding: 10px; margin: 8px 0; border: 2px solid #546e7a;
+            border-radius: 8px; font-size: 16px; text-align: center; font-family: inherit;
+        }
+
+        #btn-rejoindre {
+            background: linear-gradient(to bottom, #2c3e50 0%, #1a252f 100%);
+            color: white; border: none; padding: 12px; font-size: 18px;
+            font-weight: bold; border-radius: 8px; cursor: pointer; width: 100%; margin-top: 15px;
+        }
+
+        /* --- ZONE DE JEU --- */
+        #jeu-conteneur { display: none; width: 100%; height: 100%; position: relative; }
+        canvas { display: block; width: 100%; height: 100%; }
+        
+        .hud {
+            position: absolute; background: rgba(5, 8, 17, 0.9); 
+            border-radius: 10px; box-shadow: 0 0 15px rgba(0,0,0,0.5);
+            pointer-events: none;
+        }
+        #hud-xp { top: 20px; right: 20px; padding: 12px 25px; border: 2px solid #ffe57f; font-size: 22px; font-weight: bold; color: #ffe57f; }
+        #hud-mission { top: 20px; left: 20px; padding: 15px; border: 2px solid #00bcff; max-width: 320px; font-size: 16px; color: #fff; }
+        #hud-mission h4 { margin: 0 0 5px 0; color: #00bcff; text-transform: uppercase; font-size: 14px; }
+
+        #notif-jeu {
+            position: absolute; bottom: 50px; left: 50%; transform: translateX(-50%);
+            background: rgba(46, 204, 113, 0.95); color: white; padding: 12px 30px;
+            border-radius: 30px; font-size: 16px; font-weight: bold; display: none;
+            box-shadow: 0 0 20px rgba(46, 204, 113, 0.5); z-index: 20;
+            text-align: center; border: 2px solid #fff;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ecran-connexion">
+        <div id="logo-titre">
+            <h1>S W</h1>
+            <div class="sous-titre">SERPENTINE WORLDS</div>
+        </div>
+
+        <div class="panneau-central">
+            <h3 style="margin: 0 0 10px 0; letter-spacing: 1px;">SIMULATION & FAMILLE</h3>
+            
+            <div class="label-section">Pseudo</div>
+            <input type="text" id="pseudo" value="syriana">
+            
+            <div class="label-section">Environnement</div>
+            <select id="couleur-map">
+                <option value="#0f1726">Bleu Nuit (Serpent Noir)</option>
+                <option value="#0d2414">Vert Jungle (Serpent Blanc)</option>
+                <option value="#220d2b">Violet Absolu (Serpent Bleu Clair)</option>
+            </select>
+            
+            <button id="btn-rejoindre" onclick="lancerJeu2D()">COMMENCER</button>
+        </div>
+    </div>
+
+    <div id="jeu-conteneur">
+        <canvas id="gameCanvas"></canvas>
+        <div id="hud-xp" class="hud">XP: <span id="xp-valeur">0</span></div>
+        <div id="hud-mission" class="hud">
+            <h4>Objectif</h4>
+            <div id="texte-mission">Initialisation...</div>
+        </div>
+        <div id="notif-jeu"></div>
+    </div>
+
+    <script>
+        let couleurFondMap = '#0f1726';
+        let couleurSerpent = '#ffffff';
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const MAP_LARGEUR = 3000;
+        const MAP_HAUTEUR = 3000;
+
+        // Variables de mouvement continu automatique
+        let serpentHistorique = []; 
+        let serpentLongueurCible = 60; 
+        let joueurX = 1500, joueurY = 1500;
+        let directionActuelle = {x: 1, y: 0}; // Avance tout seul vers la droite au début
+        let vitesse = 4.5; 
+
+        // Entités et Quêtes
+        let sourisListe = [];
+        let rivieres = [];
+        let vegetations = [];
+        let refugeMurs = { x: 1400, y: 1400, taille: 200 }; // Géré sous forme de zone dynamique pour pouvoir l'étendre !
+        
+        let pnjPartenaire = {x: 1650, y: 1350, suitJoueur: false, historique: []};
+        let brancheQuete = {x: 1550, y: 1600, ramasse: false};
+        let pierresAgrandissement = [];
+        let bebesListe = [];
+
+        let xp = 0;
+        let etapeMission = 1; 
+        let compteurSourisChassees = 0;
+        let cibleSourisQuete = 3;
+        let jeuActif = false;
+
+        function afficherNotification(message) {
+            const el = document.getElementById('notif-jeu');
+            el.innerHTML = message; el.style.display = 'block';
+            setTimeout(() => { el.style.display = 'none'; }, 3500);
+        }
+
+        function lancerJeu2D() {
+            couleurFondMap = document.getElementById('couleur-map').value;
+            if (couleurFondMap === '#0f1726') couleurSerpent = '#111111'; 
+            else if (couleurFondMap === '#0d2414') couleurSerpent = '#ffffff'; 
+            else couleurSerpent = '#00f0ff'; 
+
+            document.getElementById('ecran-connexion').style.display = 'none';
+            document.getElementById('jeu-conteneur').style.display = 'block';
+            
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            for(let i = 0; i < serpentLongueurCible; i++) {
+                serpentHistorique.push({x: joueurX - i * vitesse, y: joueurY});
+            }
+
+            genererMonde();
+            genererNouvelleTacheAleatoire();
+            jeuActif = true;
+            
+            // Changement de direction fluide (Empêche les retours à 180° directs)
+            document.addEventListener('keydown', e => {
+                let k = e.key.toLowerCase();
+                if ((k === 'z' || k === 'arrowup') && directionActuelle.y === 0)    directionActuelle = {x: 0, y: -1};
+                if ((k === 's' || k === 'arrowdown') && directionActuelle.y === 0)  directionActuelle = {x: 0, y: 1};
+                if ((k === 'q' || k === 'arrowleft') && directionActuelle.x === 0)  directionActuelle = {x: -1, y: 0};
+                if ((k === 'd' || k === 'arrowright') && directionActuelle.x === 0) directionActuelle = {x: 1, y: 0};
+            });
+            
+            window.addEventListener('resize', () => {
+                canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+            });
+
+            // Boucle de mise à jour physique rythmée par le processeur
+            boucleDeJeuPrincipale();
+        }
+
+        function genererMonde() {
+            for (let i = 0; i < 5; i++) {
+                rivieres.push({x: 0, y: Math.random() * 2000 + 500, largeur: MAP_LARGEUR, hauteur: 35});
+            }
+            for (let i = 0; i < 120; i++) {
+                vegetations.push({ x: Math.random() * MAP_LARGEUR, y: Math.random() * MAP_HAUTEUR });
+            }
+            for(let i=0; i<15; i++) ajouterSouris();
+        }
+
+        function ajouterSouris() {
+            sourisListe.push({ x: Math.random() * (MAP_LARGEUR - 60) + 30, y: Math.random() * (MAP_HAUTEUR - 60) + 30 });
+        }
+
+        function genererNouvelleTacheAleatoire() {
+            if (etapeMission === 1) {
+                document.getElementById('texte-mission').innerHTML = "❤️ <b>Quête Initiale</b> : Trouve ton partenaire rose et touche-le pour l'inviter au nid.";
+            } else if (etapeMission === 2) {
+                document.getElementById('texte-mission').innerHTML = "🪵 <b>Quête de Construction</b> : Récupère la branche orange et rapporte-la dans ton abri carré (murs bleus).";
+            } else {
+                // Système de tâches infinies après l'histoire
+                let listesTaches = [1, 2, 3];
+                let choix = listesTaches[Math.floor(Math.random() * listesTaches.length)];
+                
+                if (choix === 1) {
+                    etapeMission = 3; // Chasser des souris
+                    compteurSourisChassees = 0;
+                    cibleSourisQuete = Math.floor(Math.random() * 3) + 2;
+                    document.getElementById('texte-mission').innerHTML = `🐭 <b>Tâche Infinie</b> : Chasse <b>${cibleSourisQuete}</b> souris sauvages pour nourrir ta famille !`;
+                } else if (choix === 2) {
+                    etapeMission = 4; // Agrandir l'habitat
+                    pierresAgrandissement = [];
+                    for(let i=0; i<2; i++) {
+                        pierresAgrandissement.push({x: joueurX + (Math.random()*600 - 300), y: joueurY + (Math.random()*600 - 300)});
+                    }
+                    document.getElementById('texte-mission').innerHTML = "💎 <b>Tâche Infinie</b> : Récolte les 2 gemmes cyan pour étendre la taille de ton abri !";
+                } else {
+                    etapeMission = 5; // Faire un enfant
+                    document.getElementById('texte-mission').innerHTML = "🥚 <b>Tâche Infinie</b> : Couve un œuf ! Reste immobile dans ton abri bleu pendant 5 secondes.";
+                    setTimeout(() => {
+                        if(etapeMission === 5 && joueurX > refugeMurs.x && joueurX < refugeMurs.x + refugeMurs.taille && joueurY > refugeMurs.y && joueurY < refugeMurs.y + refugeMurs.taille) {
+                            bebesListe.push({historique: []});
+                            xp += 40;
+                            document.getElementById('xp-valeur').innerText = Math.floor(xp);
+                            afficherNotification("👶 Un nouveau bébé serpent est né ! Il rejoint la troupe.");
+                            genererNouvelleTacheAleatoire();
+                        } else if (etapeMission === 5) {
+                            afficherNotification("❌ Tu as quitté le nid trop tôt, l'œuf a refroidi ! Recommence.");
+                            genererNouvelleTacheAleatoire();
+                        }
+                    }, 5000);
+                }
+            }
+        }
+
+        function donnerRecompense() {
+            xp += 30;
+            document.getElementById('xp-valeur').innerText = Math.floor(xp);
+            for(let i = 0; i < 5; i++) ajouterSouris();
+        }
+
+        function boucleDeJeuPrincipale() {
+            if (!jeuActif) return;
+
+            // 1. DÉPLACEMENT AUTOMATIQUE CONTINU
+            joueurX = (joueurX + directionActuelle.x * vitesse + MAP_LARGEUR) % MAP_LARGEUR;
+            joueurY = (joueurY + directionActuelle.y * vitesse + MAP_HAUTEUR) % MAP_HAUTEUR;
+
+            serpentHistorique.unshift({x: joueurX, y: joueurY});
+            while (serpentHistorique.length > serpentLongueurCible) {
+                serpentHistorique.pop();
+            }
+
+            // Gestion de l'historique pour le partenaire s'il nous suit
+            if(pnjPartenaire.suitJoueur) {
+                let cibleSuivi = serpentHistorique[Math.min(serpentHistorique.length - 1, 25)];
+                pnjPartenaire.x = pnjPartenaire.x + (cibleSuivi.x - pnjPartenaire.x) * 0.1;
+                pnjPartenaire.y = pnjPartenaire.y + (cibleSuivi.y - pnjPartenaire.y) * 0.1;
+                pnjPartenaire.historique.unshift({x: pnjPartenaire.x, y: pnjPartenaire.y});
+                if(pnjPartenaire.historique.length > 50) pnjPartenaire.historique.pop();
+            }
+
+            // Gestion des bébés suiveurs à la chaîne
+            bebesListe.forEach((bebe, index) => {
+                let repereX = (index === 0) ? pnjPartenaire.x : bebesListe[index-1].x;
+                let repereY = (index === 0) ? pnjPartenaire.y : bebesListe[index-1].y;
+                if(!pnjPartenaire.suitJoueur) { repereX = joueurX; repereY = joueurY; }
+
+                bebe.x = bebe.x ? bebe.x + (repereX - bebe.x) * 0.08 : joueurX;
+                bebe.y = bebe.y ? bebe.y + (repereY - bebe.y) * 0.08 : joueurY;
+                bebe.historique.unshift({x: bebe.x, y: bebe.y});
+                if(bebe.historique.length > 30) bebe.historique.pop();
+            });
+
+            // LOGIQUE DES COLLISIONS
+            // Rivières
+            rivieres.forEach(r => {
+                if (joueurX > r.x && joueurX < r.x + r.largeur && joueurY > r.y && joueurY < r.y + r.hauteur) {
+                    xp = Math.max(0, xp - 0.08);
+                    document.getElementById('xp-valeur').innerText = Math.floor(xp);
+                }
+            });
+
+            // Souris
+            sourisListe.forEach((s, index) => {
+                if(Math.hypot(joueurX - s.x, joueurY - s.y) < 22) {
+                    xp += 10;
+                    serpentLongueurCible += 15; // Grandit de façon visible
+                    document.getElementById('xp-valeur').innerText = Math.floor(xp);
+                    sourisListe.splice(index, 1);
+                    ajouterSouris();
+
+                    if(etapeMission === 3) {
+                        compteurSourisChassees++;
+                        if(compteurSourisChassees >= cibleSourisQuete) {
+                            afficherNotification(`🎉 Tâche réussie ! Famille nourrie. (+XP)`);
+                            donnerRecompense();
+                            genererNouvelleTacheAleatoire();
+                        }
+                    }
+                }
+            });
+
+            // Gemmes d'agrandissement de l'habitat
+            if (etapeMission === 4) {
+                pierresAgrandissement.forEach((p, index) => {
+                    if(Math.hypot(joueurX - p.x, joueurY - p.y) < 22) {
+                        pierresAgrandissement.splice(index, 1);
+                        if(pierresAgrandissement.length === 0) {
+                            refugeMurs.taille += 80; // Repousse les limites de l'habitat !
+                            refugeMurs.x -= 40; refugeMurs.y -= 40; // Centre la zone agrandie
+                            afficherNotification("🏠 Habitat étendu ! Tes murs sont désormais plus spacieux.");
+                            donnerRecompense();
+                            genererNouvelleTacheAleatoire();
+                        }
+                    }
+                });
+            }
+
+            // Scénario Étape 1 : Partenaire
+            if(etapeMission === 1 && Math.hypot(joueurX - pnjPartenaire.x, joueurY - pnjPartenaire.y) < 30) {
+                etapeMission = 2;
+                pnjPartenaire.suitJoueur = true;
+                donnerRecompense();
+                genererNouvelleTacheAleatoire();
+                afficherNotification("❤️ Partenaire trouvé ! Il te suit. Ramasse maintenant la branche.");
+            }
+
+            // Scénario Étape 2 : Branche et Abri
+            if(etapeMission === 2 && !brancheQuete.ramasse && Math.hypot(joueurX - brancheQuete.x, joueurY - brancheQuete.y) < 22) {
+                brancheQuete.ramasse = true;
+                afficherNotification("🪵 Branche obtenue ! Amène ta famille au centre du refuge bleu.");
+            }
+
+            if(etapeMission === 2 && brancheQuete.ramasse && joueurX > refugeMurs.x && joueurX < refugeMurs.x + refugeMurs.taille && joueurY > refugeMurs.y && joueurY < refugeMurs.y + refugeMurs.taille) {
+                donnerRecompense();
+                // Premier bébé offert à l'installation du nid !
+                bebesListe.push({historique: []});
+                genererNouvelleTacheAleatoire();
+                afficherNotification("🏆 Nid fondé ! Votre premier bébé est éclos. Début des tâches infinies !");
+            }
+
+            // 2. DESSIN DE LA CAMÉRA DE SUIVI FLUIDE
+            let cameraX = joueurX - canvas.width / 2;
+            let cameraY = joueurY - canvas.height / 2;
+
+            ctx.fillStyle = couleurFondMap;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.translate(-cameraX, -cameraY);
+
+            // Rivières
+            ctx.fillStyle = '#00bcff'; ctx.shadowBlur = 10; ctx.shadowColor = '#00bcff';
+            rivieres.forEach(r => ctx.fillRect(r.x, r.y, r.largeur, r.hauteur));
+
+            // Végétation
+            ctx.fillStyle = '#00ffaa'; ctx.shadowBlur = 8; ctx.shadowColor = '#00ffaa';
+            vegetations.forEach(v => { ctx.beginPath(); ctx.arc(v.x, v.y, 8, 0, Math.PI * 2); ctx.fill(); });
+
+            // Abri Habitat évolutif (Murs Bleus ouverts sur un côté)
+            ctx.strokeStyle = '#1e88e5'; ctx.lineWidth = 6; ctx.shadowBlur = 15; ctx.shadowColor = '#1e88e5';
+            ctx.strokeRect(refugeMurs.x, refugeMurs.y, refugeMurs.taille, refugeMurs.taille);
+
+            // Branche Quête
+            if(etapeMission === 2 && !brancheQuete.ramasse) {
+                ctx.fillStyle = '#ffb300'; ctx.shadowBlur = 15; ctx.shadowColor = '#ffb300';
+                ctx.fillRect(brancheQuete.x, brancheQuete.y, 16, 16);
+            }
+
+            // Pierres de quêtes infinies
+            if(etapeMission === 4) {
+                ctx.fillStyle = '#00ffff'; ctx.shadowBlur = 18; ctx.shadowColor = '#00ffff';
+                pierresAgrandissement.forEach(p => ctx.fillRect(p.x, p.y, 15, 15));
+            }
+
+            // Souris
+            ctx.fillStyle = '#ff3366'; ctx.shadowBlur = 15; ctx.shadowColor = '#ff3366';
+            sourisListe.forEach(s => { ctx.beginPath(); ctx.arc(s.x, s.y, 7, 0, Math.PI * 2); ctx.fill(); });
+
+            // Dessin Partenaire PNJ (Rose)
+            ctx.fillStyle = '#ff00ff'; ctx.shadowBlur = 15; ctx.shadowColor = '#ff00ff';
+            if(!pnjPartenaire.suitJoueur) {
+                ctx.beginPath(); ctx.arc(pnjPartenaire.x, pnjPartenaire.y, 11, 0, Math.PI * 2); ctx.fill();
+            } else {
+                for (let i = pnjPartenaire.historique.length - 1; i >= 0; i -= 4) {
+                    let pt = pnjPartenaire.historique[i];
+                    ctx.beginPath(); ctx.arc(pt.x, pt.y, (i < 5)?10:7, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+
+            // Dessin des Bébés Serpents (Jaune fluo miniature)
+            ctx.fillStyle = '#ffff00'; ctx.shadowBlur = 10; ctx.shadowColor = '#ffff00';
+            bebesListe.forEach(bebe => {
+                for (let i = bebe.historique.length - 1; i >= 0; i -= 4) {
+                    let pt = bebe.historique[i];
+                    ctx.beginPath(); ctx.arc(pt.x, pt.y, (i < 4)?6:4, 0, Math.PI * 2); ctx.fill();
+                }
+            });
+
+            // LE SERPENT JOUEUR
+            ctx.fillStyle = couleurSerpent; ctx.shadowBlur = 20; 
+            ctx.shadowColor = (couleurSerpent === '#111111') ? '#fffb00' : couleurSerpent;
+
+            for (let i = serpentHistorique.length - 1; i >= 0; i -= 3) {
+                let pt = serpentHistorique[i];
+                ctx.beginPath();
+                let tailleAnneau = (i < 6) ? 12 : 9;
+                ctx.arc(pt.x, pt.y, tailleAnneau, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.restore();
+            ctx.shadowBlur = 0;
+
+            requestAnimationFrame(boucleDeJeuPrincipale);
+        }
+    </script>
+</body>
+</html>
